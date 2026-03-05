@@ -1,0 +1,56 @@
+services:
+    # PostgreSQL
+    postgres:
+        image: pgvector/pgvector:pg16 # PostgreSQL 16 + pgvector 확장 기능 포함 이미지
+        container_name: postgres_pgvector # 컨테이너 이름
+        restart: always # 컨테이너 비정상 종료 시 항상 재시작
+
+        environment:
+            # PostgreSQL 기본 계정 정보 (.env 파일의 환경변수 사용)
+            POSTGRES_USER: ${POSTGRES_USER:-root} # PostgreSQL 접속 사용자 이름
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-root1234} # PostgreSQL 접속 비밀번호
+            POSTGRES_DB: ${POSTGRES_DB:-agentdb} # 기본으로 생성할 데이터베이스 이름
+
+        ports:
+            - "5432:5432" # 호스트 포트:컨테이너 포트 (기본 PostgreSQL 포트 5432)
+
+        volumes:
+            # PostgreSQL 데이터 영속화 (named volume 사용으로 권한 문제 해결)
+            - postgres-data:/var/lib/postgresql/data
+            # 초기화 SQL 스크립트 실행
+            - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-root} -d ${POSTGRES_DB:-skn18final}"]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+
+    # Django Backend
+    web:
+        build:
+            context: ..
+            dockerfile: backend/Dockerfile
+        container_name: django_web
+        env_file:
+            - ../.env
+        environment:
+            - DOCKER_ENV=true
+        command:
+            [
+                "python",
+                "manage.py",
+                "runserver",
+                "0.0.0.0:8000",
+            ]
+        ports:
+            - "8000:8000"
+        volumes:
+            - ../backend:/app/backend
+            - ../data:/app/data
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+volumes:
+    postgres-data:

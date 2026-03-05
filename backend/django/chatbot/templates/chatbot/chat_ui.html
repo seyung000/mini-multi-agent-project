@@ -1,0 +1,239 @@
+﻿<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Chat</title>
+  <style>
+    :root {
+      --bg: #c9d8f2;
+      --panel: #f4f4f4;
+      --mine: #5a62ea;
+      --mine-text: #fff;
+      --other: #ececec;
+      --text: #2a2a2a;
+      --muted: #8a8a8a;
+      --line: #e1e1e1;
+      --cite: #4b54df;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Noto Sans KR", "Apple SD Gothic Neo", sans-serif;
+      background: var(--bg);
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      color: var(--text);
+    }
+    .phone {
+      width: min(390px, 96vw);
+      height: min(820px, 96vh);
+      background: var(--panel);
+      border-radius: 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+    }
+    .header {
+      padding: 14px 16px 10px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .title-wrap { line-height: 1.2; }
+    .title { font-weight: 800; font-size: 22px; }
+    .subtitle { font-size: 12px; color: var(--muted); }
+    .avatar {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: radial-gradient(circle at 30% 20%, #7b83f7, #463ea8);
+      display: grid; place-items: center; color: #fff; font-weight: 700;
+    }
+    .chat-area {
+      flex: 1;
+      overflow: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .msg-wrap { max-width: 84%; display: flex; flex-direction: column; gap: 6px; }
+    .msg-wrap.other { align-self: flex-start; }
+    .msg-wrap.mine { align-self: flex-end; }
+    .msg {
+      padding: 12px 14px;
+      border-radius: 14px;
+      line-height: 1.45;
+      font-size: 15px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.other { background: var(--other); border-top-left-radius: 4px; }
+    .msg.mine { background: var(--mine); color: var(--mine-text); border-top-right-radius: 4px; }
+    .msg.loading { opacity: 0.65; }
+
+    .citations { display: flex; flex-wrap: wrap; gap: 6px; }
+    .citation-link {
+      border: 0;
+      background: #fff;
+      color: var(--cite);
+      font-weight: 700;
+      border-radius: 8px;
+      padding: 2px 8px;
+      cursor: pointer;
+      border: 1px solid #cfd3ff;
+    }
+    .citation-detail {
+      display: none;
+      background: #fff;
+      border: 1px solid #dcdcdc;
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      color: #444;
+    }
+    .citation-detail.open { display: block; }
+    .citation-title { font-weight: 700; margin-bottom: 4px; }
+
+    .input-wrap {
+      border-top: 1px solid var(--line);
+      padding: 10px 12px 14px;
+      display: flex;
+      gap: 8px;
+      background: #f8f8f8;
+    }
+    .input-wrap input {
+      flex: 1;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 15px;
+      padding: 8px;
+    }
+    .send {
+      border: none;
+      background: #4b54df;
+      color: #fff;
+      padding: 0 16px;
+      border-radius: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .send:disabled { opacity: 0.5; cursor: default; }
+  </style>
+</head>
+<body>
+  <section class="phone">
+    <header class="header">
+      <div class="avatar">AI</div>
+      <div class="title-wrap">
+        <div class="title">ALF AI</div>
+        <div class="subtitle">AI 챗봇이 바로 답변드려요</div>
+      </div>
+    </header>
+
+    <main id="chatArea" class="chat-area">
+      <div class="msg-wrap other">
+        <div class="msg other">안녕하세요. 무엇을 도와드릴까요?</div>
+      </div>
+    </main>
+
+    <form id="chatForm" class="input-wrap">
+      <input id="msgInput" type="text" placeholder="AI 챗봇에게 질문해주세요." autocomplete="off" />
+      <button id="sendBtn" class="send" type="submit">전송</button>
+    </form>
+  </section>
+
+  <script>
+    const chatArea = document.getElementById("chatArea");
+    const chatForm = document.getElementById("chatForm");
+    const msgInput = document.getElementById("msgInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const SESSION_KEY = "chatbot_session_id";
+    let sessionId = localStorage.getItem(SESSION_KEY) || "";
+
+    function addMsg(text, role, loading = false, citations = []) {
+      const wrap = document.createElement("div");
+      wrap.className = `msg-wrap ${role === "user" ? "mine" : "other"}`;
+
+      const el = document.createElement("div");
+      el.className = `msg ${role === "user" ? "mine" : "other"} ${loading ? "loading" : ""}`;
+      el.textContent = text;
+      wrap.appendChild(el);
+
+      if (role !== "user" && Array.isArray(citations) && citations.length > 0) {
+        const citeBox = document.createElement("div");
+        citeBox.className = "citations";
+
+        citations.forEach((c) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "citation-link";
+          btn.textContent = `[${c.id}]`;
+
+          const detail = document.createElement("div");
+          detail.className = "citation-detail";
+          detail.innerHTML = `
+            <div class="citation-title">[${c.id}] ${c.title || "source"} (${c.kind || "evidence"})</div>
+            <div>${c.snippet || ""}</div>
+            <div style="margin-top:4px;color:#666;">source: ${c.source || ""}</div>
+          `;
+
+          btn.addEventListener("click", () => {
+            detail.classList.toggle("open");
+          });
+
+          citeBox.appendChild(btn);
+          wrap.appendChild(detail);
+        });
+
+        wrap.appendChild(citeBox);
+      }
+
+      chatArea.appendChild(wrap);
+      chatArea.scrollTop = chatArea.scrollHeight;
+      return wrap;
+    }
+
+    async function sendMessage(message) {
+      const loadingEl = addMsg("답변 생성 중...", "assistant", true);
+      sendBtn.disabled = true;
+      try {
+        const res = await fetch("/chatbot/chat/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message, session_id: sessionId }),
+        });
+        const data = await res.json();
+        loadingEl.remove();
+        if (!res.ok) {
+          addMsg(`오류: ${data.error || "unknown"}`, "assistant");
+          return;
+        }
+        if (data.session_id) {
+          sessionId = data.session_id;
+          localStorage.setItem(SESSION_KEY, sessionId);
+        }
+        addMsg(data.answer || "(빈 응답)", "assistant", false, data.citations || []);
+      } catch (e) {
+        loadingEl.remove();
+        addMsg("요청 실패. 잠시 후 다시 시도해주세요.", "assistant");
+      } finally {
+        sendBtn.disabled = false;
+      }
+    }
+
+    chatForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const message = msgInput.value.trim();
+      if (!message) return;
+      addMsg(message, "user");
+      msgInput.value = "";
+      await sendMessage(message);
+    });
+  </script>
+</body>
+</html>
