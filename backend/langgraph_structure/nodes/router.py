@@ -9,6 +9,7 @@ from openai import OpenAI
 from pydantic import BaseModel, Field
 
 from ..state import GraphState
+from ..tools.user_register import has_required_profile_fields
 
 
 client = OpenAI()
@@ -114,7 +115,7 @@ def translate_to_en_if_needed(text: str) -> tuple[str, str]:
 
 
 class Plan(BaseModel):
-    action: Literal["vector_search", "sql_search", "no_search", "ask_clarify"]
+    action: Literal["vector_search", "sql_search", "no_search", "ask_clarify", "user_register"]
     search_query: str = Field(description="LLM 검색을 위해 최적화된 영어 질의")
     doc_type: Literal["overview", "schedule", "risk", "contract", "site", "any"]
     table_group: Literal["availability", "bookings", "policies", "providers", "services", "users", "locations", "none"] = "none"
@@ -177,15 +178,35 @@ def _infer_route(query: str) -> tuple[str, str]:
 
 def router_node(state: GraphState) -> GraphState:
     user_q = _sanitize_query(state.get("question", ""))
+    reservation_intent = any(k in user_q.lower() for k in ["예약해줘", "예약하고 싶", "예약 신청", "book for me", "make reservation"])
 
-    if _is_pii_request(user_q):
+    # 예약 의도 질의는 무조건 형식 안내 재질문
+    if reservation_intent:
+        return {
+            **state,
+            "action": "no_search",
+            "answer": "예약 진행을 위해 아래 형식으로 입력해주세요: 이름, 전화번호, 이메일",
+        }
+
+    # 쉼표 형식 개인정보 입력은 users 등록 처리
+    if has_required_profile_fields(user_q):
+        return {
+            **state,
+            "src_lang": "ko" if re.search(r"[가-힣]", user_q) else "en",
+            "action": "user_register",
+            "query": user_q,
+            "table_group": "users",
+            "top_k": 1,
+        }
+
+    if (not reservation_intent) and _is_pii_request(user_q):
         return {
             **state,
             "action": "no_search",
             "answer": "개인정보는 전달 드릴 수 없습니다.",
         }
 
-    if _has_sql_input(user_q):
+    if (not reservation_intent) and _has_sql_input(user_q):
         return {
             **state,
             "action": "no_search",
@@ -264,7 +285,7 @@ def route_after_router(state: GraphState) -> str:
     if action == "no_search":
         return "generate"
 
-    if action in {"sql_search", "vector_search"}:
+    if action in {"sql_search", "vector_search", "user_register"}:
         return "retrieve"
 
     return "generate"

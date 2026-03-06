@@ -1,4 +1,5 @@
 ﻿from ..tools.sql_search import sql_search_rows
+from ..tools.user_register import register_user_from_query
 from ..tools.vector_search import vector_search_chunks
 
 
@@ -34,6 +35,15 @@ def retrieve_node(state: dict) -> dict:
             table_group=table_group,
             top_k=top_k,
         )
+
+    # 예약 요청 사용자 정보 등록 경로
+    if action == "user_register":
+        register_result = register_user_from_query(search_query or "")
+        return {
+            **state,
+            "sql_rows": [register_result],
+            "answer": register_result.get("message"),
+        }
 
     current_attempts = state.get("attempts", 0)
     max_attempts = state.get("max_attempts", 3)

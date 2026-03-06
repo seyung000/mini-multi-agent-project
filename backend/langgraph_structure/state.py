@@ -18,7 +18,7 @@ class GraphState(TypedDict, total=False):
     answer: str
 
     # planner output
-    action: str  # vector_search | sql_search | no_search | ask_clarify
+    action: str  # vector_search | sql_search | no_search | ask_clarify | user_register
     query: str
     top_k: int
     doc_type: str  # overview|schedule|risk|contract|site|any
