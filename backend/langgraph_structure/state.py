@@ -13,12 +13,13 @@ class EvidenceItem(TypedDict):
 class GraphState(TypedDict, total=False):
     question: str
     memory_summary: str
+    last_assistant_message: str
     src_lang: str
     translated_query: str
     answer: str
 
     # planner output
-    action: str  # vector_search | sql_search | no_search | ask_clarify | user_register
+    action: str  # vector_search | sql_search | no_search | ask_clarify | user_register | booking_register | greeting
     query: str
     top_k: int
     doc_type: str  # overview|schedule|risk|contract|site|any
@@ -29,6 +30,9 @@ class GraphState(TypedDict, total=False):
     # tool results
     evidence: List[EvidenceItem]
     sql_rows: List[Dict[str, Any]]
+
+    # web results
+    search_results: List[Dict[str, Any]]
 
     # control
     attempts: int

@@ -47,6 +47,27 @@ def _generate_with_retry(messages: list[dict], fallback: str) -> str:
 
 
 def generate_node(state: dict) -> dict:
+    # 웹 검색 결과를 evidence로 변환
+    search_results = state.get("search_results", [])
+    if search_results and not state.get("evidence"):
+        web_evidence = []
+        for item in search_results[:MAX_EVIDENCE_ITEMS]:
+            title = item.get("title", "Web Result")
+            url = item.get("url", "")
+            content = (item.get("content") or item.get("snippet") or "")[:MAX_EVIDENCE_CHARS]
+            web_evidence.append(
+                {
+                    "source_type": "web_search",
+                    "source_path": url,
+                    "title": title,
+                    "page_start": 1,
+                    "page_end": 1,
+                    "text": content,
+                    "score": float(item.get("score", 0.0) or 0.0),
+                }
+            )
+        state = {**state, "evidence": web_evidence}
+
     if state.get("answer"):
         return state
 

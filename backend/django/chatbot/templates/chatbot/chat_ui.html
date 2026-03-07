@@ -137,7 +137,11 @@
 
     <main id="chatArea" class="chat-area">
       <div class="msg-wrap other">
-        <div class="msg other">안녕하세요. 무엇을 도와드릴까요?</div>
+        <div class="msg other">
+          <strong>안녕하세요, SY케어센터입니다.</strong><br><br>
+          헬스 · 재활 · 상담 문의와<br>
+          회원 등록, 예약 안내를 도와드립니다.
+        </div>
       </div>
     </main>
 
@@ -152,8 +156,7 @@
     const chatForm = document.getElementById("chatForm");
     const msgInput = document.getElementById("msgInput");
     const sendBtn = document.getElementById("sendBtn");
-    const SESSION_KEY = "chatbot_session_id";
-    let sessionId = localStorage.getItem(SESSION_KEY) || "";
+    let sessionId = "";
 
     function addMsg(text, role, loading = false, citations = []) {
       const wrap = document.createElement("div");
@@ -215,7 +218,6 @@
         }
         if (data.session_id) {
           sessionId = data.session_id;
-          localStorage.setItem(SESSION_KEY, sessionId);
         }
         addMsg(data.answer || "(빈 응답)", "assistant", false, data.citations || []);
       } catch (e) {

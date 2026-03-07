@@ -4,6 +4,7 @@ from django.db import models
 class ChatSession(models.Model):
     session_id = models.CharField(max_length=64, unique=True, db_index=True)
     summary = models.TextField(blank=True, default="")
+    booking_state = models.JSONField(blank=True, default=dict)
     summary_updated_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

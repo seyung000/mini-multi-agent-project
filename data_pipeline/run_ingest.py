@@ -4,7 +4,7 @@ from data_pipeline.common.connection import execute
 from data_pipeline.ingest.data_ingest import load_reservation_excel
 
 
-DEFAULT_INPUT_FILE = Path(__file__).resolve().parents[1] / "data" / "reservation_dummy_data.xlsx"
+DEFAULT_INPUT_FILE = Path(__file__).resolve().parents[1] / "data" / "reservation_dummy_data_extended.xlsx"
 REQUIRED_TABLES = [
     "knowledge_chunks",
     "services",

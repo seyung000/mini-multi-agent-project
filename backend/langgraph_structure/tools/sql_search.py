@@ -5,27 +5,36 @@ from typing import Dict, List
 from data_pipeline.common.connection import get_db_cursor
 
 
-# 테이블 그룹별 기본 SQL 템플릿
 TABLE_GROUP_SQL: Dict[str, str] = {
     "bookings": """
-        SELECT booking_id, user_id, service_id, provider_id, location_id,
-               start_at, end_at, status, channel
-        FROM bookings
+        SELECT b.booking_id, b.user_id, u.name, u.phone, u.email,
+               b.slot_id, b.start_at, b.end_at,
+               a.provider_id, p.provider_name, p.service_id, s.service_name,
+               a.location_id, l.location_name
+        FROM bookings b
+        JOIN users u ON u.user_id = b.user_id
+        JOIN availability a ON a.slot_id = b.slot_id
+        JOIN providers p ON p.provider_id = a.provider_id
+        JOIN services s ON s.service_id = p.service_id
+        JOIN locations l ON l.location_id = a.location_id
         WHERE 1=1
         {where_sql}
-        ORDER BY start_at DESC
+        ORDER BY b.start_at DESC
         LIMIT %s
     """,
     "providers": """
-        SELECT provider_id, provider_name, specialty, location_id, location_name, timezone
-        FROM providers
+        SELECT p.provider_id, p.provider_name, p.service_id, s.service_name,
+               p.location_id, l.location_name
+        FROM providers p
+        JOIN services s ON s.service_id = p.service_id
+        JOIN locations l ON l.location_id = p.location_id
         WHERE 1=1
         {where_sql}
-        ORDER BY provider_id
+        ORDER BY p.provider_id
         LIMIT %s
     """,
     "users": """
-        SELECT user_id, name, phone, email, consent_marketing, consent_privacy
+        SELECT user_id, name, phone, email
         FROM users
         WHERE 1=1
         {where_sql}
@@ -45,10 +54,10 @@ TABLE_GROUP_SQL: Dict[str, str] = {
 
 def _extract_ids(q: str) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
     provider_ids = re.findall(r"\bPRV\d{3}\b", q, flags=re.I)
-    user_ids = re.findall(r"\bUSR\d{4}\b", q, flags=re.I)
+    user_ids = re.findall(r"\bUSR[A-Z0-9]{4,}\b", q, flags=re.I)
     service_ids = re.findall(r"\bSVC\d{3}\b", q, flags=re.I)
     booking_ids = re.findall(r"\bBKG\d{6}\b", q, flags=re.I)
-    location_ids = re.findall(r"\bLOC-(?:GN|MP)\b", q, flags=re.I)
+    location_ids = re.findall(r"\bLOC-[A-Z]{2,}\b", q, flags=re.I)
     return (
         [x.upper() for x in provider_ids],
         [x.upper() for x in user_ids],
@@ -100,7 +109,6 @@ def _build_availability_where(query: str) -> tuple[str, list[object]]:
         where_clauses.append("a.provider_id = ANY(%s)")
         params.append(provider_ids)
 
-    # 시간/지점/ID 조건이 하나도 없으면 텍스트 fallback
     if len(where_clauses) == 1:
         tokens = [t for t in re.split(r"[\s,./()\[\]{}:;!?]+", q) if len(t) >= 2]
         if not tokens:
@@ -110,12 +118,13 @@ def _build_availability_where(query: str) -> tuple[str, list[object]]:
             token_clauses.append(
                 "("
                 "CAST(a.start_at AS TEXT) ILIKE %s OR "
+                "COALESCE(a.slot_id, '') ILIKE %s OR "
                 "COALESCE(p.provider_name, '') ILIKE %s OR "
                 "COALESCE(l.location_name, '') ILIKE %s"
                 ")"
             )
             like = f"%{token}%"
-            params.extend([like, like, like])
+            params.extend([like, like, like, like])
         where_clauses.append("(" + " OR ".join(token_clauses) + ")")
 
     return " AND ".join(where_clauses), params
@@ -133,48 +142,41 @@ def _build_bookings_where(query: str) -> tuple[str, list[object]]:
     provider_ids, user_ids, service_ids, booking_ids, location_ids = _extract_ids(q)
 
     if booking_ids:
-        where_clauses.append("booking_id = ANY(%s)")
+        where_clauses.append("b.booking_id = ANY(%s)")
         params.append(booking_ids)
     if user_ids:
-        where_clauses.append("user_id = ANY(%s)")
+        where_clauses.append("b.user_id = ANY(%s)")
         params.append(user_ids)
     if provider_ids:
-        where_clauses.append("provider_id = ANY(%s)")
+        where_clauses.append("a.provider_id = ANY(%s)")
         params.append(provider_ids)
     if service_ids:
-        where_clauses.append("service_id = ANY(%s)")
+        where_clauses.append("p.service_id = ANY(%s)")
         params.append(service_ids)
     if location_ids:
-        where_clauses.append("location_id = ANY(%s)")
+        where_clauses.append("a.location_id = ANY(%s)")
         params.append(location_ids)
 
-    if any(k in lower_q for k in ["confirmed", "확정"]):
-        where_clauses.append("status = %s")
-        params.append("confirmed")
-    elif any(k in lower_q for k in ["cancelled", "canceled", "취소", "refund", "환불"]):
-        where_clauses.append("status = %s")
-        params.append("cancelled")
-    elif any(k in lower_q for k in ["no_show", "no-show", "노쇼"]):
-        where_clauses.append("status = %s")
-        params.append("no_show")
-
     if any(k in lower_q for k in ["gangnam", "강남", "loc-gn"]):
-        where_clauses.append("location_id = %s")
+        where_clauses.append("a.location_id = %s")
         params.append("LOC-GN")
     elif any(k in lower_q for k in ["mapo", "마포", "loc-mp"]):
-        where_clauses.append("location_id = %s")
+        where_clauses.append("a.location_id = %s")
         params.append("LOC-MP")
 
     if not where_clauses:
         where_clauses.append(
-            "(" 
-            "CAST(start_at AS TEXT) ILIKE %s OR "
-            "COALESCE(status, '') ILIKE %s OR "
-            "COALESCE(user_id, '') ILIKE %s"
+            "("
+            "CAST(b.start_at AS TEXT) ILIKE %s OR "
+            "COALESCE(u.name, '') ILIKE %s OR "
+            "COALESCE(u.phone, '') ILIKE %s OR "
+            "COALESCE(p.provider_name, '') ILIKE %s OR "
+            "COALESCE(s.service_name, '') ILIKE %s OR "
+            "COALESCE(l.location_name, '') ILIKE %s"
             ")"
         )
         like = f"%{q}%"
-        params.extend([like, like, like])
+        params.extend([like, like, like, like, like, like])
 
     return " AND ".join(where_clauses), params
 
@@ -188,7 +190,7 @@ def _build_common_like_where(query: str, cols: list[str]) -> tuple[str, list[obj
         tokens = [q] if q else [""]
 
     clauses: list[str] = []
-    params: list[str] = []
+    params: list[object] = []
     for token in tokens:
         token_clause = "(" + " OR ".join([f"COALESCE({c}, '') ILIKE %s" for c in cols]) + ")"
         clauses.append(token_clause)
@@ -204,10 +206,11 @@ def _build_common_like_where(query: str, cols: list[str]) -> tuple[str, list[obj
 def _search_availability(query: str, top_k: int) -> List[dict]:
     where_sql, params = _build_availability_where(query)
     sql = f"""
-        SELECT a.slot_id, a.provider_id, p.provider_name, a.location_id, l.location_name,
-               a.start_at, a.end_at, a.status
+        SELECT a.slot_id, a.provider_id, p.provider_name, p.service_id, s.service_name,
+               a.location_id, l.location_name, a.start_at, a.end_at, a.status
         FROM availability a
         LEFT JOIN providers p ON p.provider_id = a.provider_id
+        LEFT JOIN services s ON s.service_id = p.service_id
         LEFT JOIN locations l ON l.location_id = a.location_id
         WHERE {where_sql}
         ORDER BY a.start_at ASC
@@ -237,7 +240,10 @@ def sql_search_rows(query: str, table_group: str, top_k: int = 5) -> List[dict]:
         sql = template.format(where_sql=f" AND {where_sql}")
     elif group == "providers":
         template = TABLE_GROUP_SQL["providers"]
-        where_sql, params = _build_common_like_where(query, ["provider_name", "specialty", "location_name", "provider_id", "location_id"])
+        where_sql, params = _build_common_like_where(
+            query,
+            ["p.provider_name", "s.service_name", "l.location_name", "p.provider_id", "p.location_id", "p.service_id"],
+        )
         sql = template.format(where_sql=f" AND {where_sql}")
     elif group == "users":
         template = TABLE_GROUP_SQL["users"]

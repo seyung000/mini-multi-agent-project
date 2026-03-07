@@ -17,20 +17,35 @@ TABLES_REQUIRED = [
     "policies",
 ]
 
+_OPENPYXL_PATCHED = False
+
+
+def _patch_openpyxl_named_style_none() -> None:
+    global _OPENPYXL_PATCHED
+    if _OPENPYXL_PATCHED:
+        return
+
+    from openpyxl.descriptors import base as openpyxl_base
+
+    original_set = openpyxl_base.Typed.__set__
+
+    def patched_set(self, instance, value):
+        if (
+            instance.__class__.__name__ == "_NamedCellStyle"
+            and getattr(self, "name", "") == "name"
+            and value is None
+        ):
+            value = f"RecoveredStyle_{id(instance)}"
+        return original_set(self, instance, value)
+
+    openpyxl_base.Typed.__set__ = patched_set
+    _OPENPYXL_PATCHED = True
+
 
 def _none_if_nan(value: Any) -> Any:
     if pd.isna(value):
         return None
     return value
-
-
-def _to_bool(value: Any) -> bool:
-    v = _none_if_nan(value)
-    if v is None:
-        return False
-    if isinstance(v, bool):
-        return v
-    return str(v).strip().lower() in {"1", "true", "t", "yes", "y"}
 
 
 def _to_int(value: Any) -> int | None:
@@ -48,7 +63,8 @@ def load_reservation_excel(excel_path: str) -> Dict[str, int]:
     if not path.exists():
         raise FileNotFoundError(f"엑셀 파일을 찾을 수 없습니다: {path}")
 
-    xls = pd.ExcelFile(path)
+    _patch_openpyxl_named_style_none()
+    xls = pd.ExcelFile(path, engine="openpyxl")
 
     missing = [t for t in TABLES_REQUIRED if t not in xls.sheet_names]
     if missing:
@@ -99,15 +115,14 @@ def load_reservation_excel(excel_path: str) -> Dict[str, int]:
         cur.executemany(
             """
             INSERT INTO services (
-              service_id, service_name, category, duration_min, price_krw, prep, eligibility
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+              service_id, service_name, category, price_krw, prep, eligibility
+            ) VALUES (%s, %s, %s, %s, %s, %s)
             """,
             [
                 (
                     str(row["service_id"]),
                     _none_if_nan(row.get("service_name")),
                     _none_if_nan(row.get("category")),
-                    _to_int(row.get("duration_min")),
                     _to_int(row.get("price_krw")),
                     _none_if_nan(row.get("prep")),
                     _none_if_nan(row.get("eligibility")),
@@ -119,17 +134,15 @@ def load_reservation_excel(excel_path: str) -> Dict[str, int]:
         cur.executemany(
             """
             INSERT INTO providers (
-              provider_id, provider_name, specialty, location_id, location_name, timezone
-            ) VALUES (%s, %s, %s, %s, %s, %s)
+              provider_id, provider_name, service_id, location_id
+            ) VALUES (%s, %s, %s, %s)
             """,
             [
                 (
                     str(row["provider_id"]),
                     _none_if_nan(row.get("provider_name")),
-                    _none_if_nan(row.get("specialty")),
+                    _none_if_nan(row.get("service_id")),
                     _none_if_nan(row.get("location_id")),
-                    _none_if_nan(row.get("location_name")),
-                    _none_if_nan(row.get("timezone")),
                 )
                 for _, row in providers_df.iterrows()
             ],
@@ -138,8 +151,8 @@ def load_reservation_excel(excel_path: str) -> Dict[str, int]:
         cur.executemany(
             """
             INSERT INTO users (
-              user_id, name, phone, email, consent_marketing, consent_privacy
-            ) VALUES (%s, %s, %s, %s, %s, %s)
+              user_id, name, phone, email
+            ) VALUES (%s, %s, %s, %s)
             """,
             [
                 (
@@ -147,8 +160,6 @@ def load_reservation_excel(excel_path: str) -> Dict[str, int]:
                     _none_if_nan(row.get("name")),
                     _none_if_nan(row.get("phone")),
                     _none_if_nan(row.get("email")),
-                    _to_bool(row.get("consent_marketing")),
-                    _to_bool(row.get("consent_privacy")),
                 )
                 for _, row in users_df.iterrows()
             ],
@@ -177,21 +188,16 @@ def load_reservation_excel(excel_path: str) -> Dict[str, int]:
         cur.executemany(
             """
             INSERT INTO bookings (
-              booking_id, user_id, service_id, provider_id, location_id,
-              start_at, end_at, status, channel, created_at, updated_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+              booking_id, user_id, slot_id, start_at, end_at, created_at, updated_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             [
                 (
                     str(row["booking_id"]),
                     _none_if_nan(row.get("user_id")),
-                    _none_if_nan(row.get("service_id")),
-                    _none_if_nan(row.get("provider_id")),
-                    _none_if_nan(row.get("location_id")),
+                    _none_if_nan(row.get("slot_id")),
                     _none_if_nan(row.get("start_at")),
                     _none_if_nan(row.get("end_at")),
-                    _none_if_nan(row.get("status")),
-                    _none_if_nan(row.get("channel")),
                     _none_if_nan(row.get("created_at")),
                     _none_if_nan(row.get("updated_at")),
                 )
@@ -214,7 +220,6 @@ def load_reservation_excel(excel_path: str) -> Dict[str, int]:
             ],
         )
 
-        # services/policies 벡터 검색용 청크 생성 및 임베딩 적재
         chunk_rows = []
         for _, row in services_df.iterrows():
             sid = str(row["service_id"])
@@ -223,7 +228,6 @@ def load_reservation_excel(excel_path: str) -> Dict[str, int]:
                 f"service_id={sid}\n"
                 f"service_name={_none_if_nan(row.get('service_name'))}\n"
                 f"category={_none_if_nan(row.get('category'))}\n"
-                f"duration_min={_to_int(row.get('duration_min'))}\n"
                 f"price_krw={_to_int(row.get('price_krw'))}\n"
                 f"prep={_none_if_nan(row.get('prep'))}\n"
                 f"eligibility={_none_if_nan(row.get('eligibility'))}"
