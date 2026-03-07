@@ -36,6 +36,30 @@ SQL_INPUT_PATTERNS = [
     "alter table", "union select", "--", "/*", "*/", ";",
 ]
 
+# 외부 관광지/생활 장소 키워드
+EXTERNAL_PLACE_KEYWORDS = [
+    "코엑스", "coex",
+    "경복궁", "gyeongbokgung",
+    "스타필드", "starfield",
+    "롯데월드", "lotte world",
+    "롯데타워", "lotte tower",
+    "남산타워", "n seoul tower",
+    "명동", "myeongdong",
+    "홍대", "hongdae",
+    "한강", "hangang",
+    "광화문", "gwanghwamun",
+    "북촌", "bukchon",
+    "인사동", "insadong",
+    "동대문", "dongdaemun",
+    "잠실", "jamsil",
+    "여의도", "yeouido",
+    "서울숲", "seoul forest",
+    "에버랜드", "everland",
+    "아쿠아리움", "aquarium",
+    "놀이공원", "theme park",
+    "맛집", "restaurant",
+]
+
 # 인사말 고정 응답 메시지
 GREETING_FIXED_MESSAGE_KO = "안녕하세요, 헬스 케어 예약 및 관련 정보가 궁금하시면 말씀주세요"
 
@@ -69,6 +93,12 @@ def _is_pii_request(text: str) -> bool:
 def _has_sql_input(text: str) -> bool:
     lowered = (text or "").lower()
     return any(pattern in lowered for pattern in SQL_INPUT_PATTERNS)
+
+
+# 외부 장소 질문 여부 판별
+def _is_external_place_query(text: str) -> bool:
+    lowered = (text or "").lower()
+    return any(keyword in lowered for keyword in EXTERNAL_PLACE_KEYWORDS)
 
 
 # 룰셋 기반 '안녕' 즉시 응답 판별
@@ -299,6 +329,16 @@ def router_node(state: GraphState) -> GraphState:
             **state,
             "action": "no_search",
             "answer": "이해하지 못 했습니다. 다시 질문해주세요.",
+        }
+
+    if _is_external_place_query(user_q):
+        return {
+            **state,
+            "src_lang": "ko" if re.search(r"[가-힣]", user_q) else "en",
+            "action": "no_search",
+            "query": user_q,
+            "table_group": "none",
+            "top_k": 3,
         }
 
     translated_query, src_lang = translate_to_en_if_needed(user_q)
