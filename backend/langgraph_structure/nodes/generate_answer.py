@@ -59,6 +59,12 @@ def _generate_with_retry(messages: list[dict], fallback: str) -> str:
 def generate_node(state: dict) -> dict:
     # 웹 검색 결과를 evidence로 변환
     search_results = state.get("search_results", [])
+    print(
+        f"[DEBUG] generate start "
+        f"search_results={len(search_results)} "
+        f"evidence_before={len(state.get('evidence', []))} "
+        f"sql_rows={len(state.get('sql_rows', []))}"
+    )
     if search_results and not state.get("evidence"):
         web_evidence = []
         for item in search_results[:MAX_EVIDENCE_ITEMS]:
@@ -77,8 +83,10 @@ def generate_node(state: dict) -> dict:
                 }
             )
         state = {**state, "evidence": web_evidence}
+        print(f"[DEBUG] generate converted web evidence={len(web_evidence)}")
 
     if state.get("answer"):
+        print("[DEBUG] generate skipped: answer already exists")
         return state
 
     evidence_blocks = []
@@ -122,6 +130,7 @@ def generate_node(state: dict) -> dict:
     else:
         prompt_tail = "Write the final answer in English with numerical citations like [1], [2]."
         system_prompt = GEN_SYSTEM_GROUNDED
+    print(f"[DEBUG] generate has_web_evidence={has_web_evidence}")
 
     user_prompt = f"""Question (English):
 {safe_question}
@@ -149,6 +158,7 @@ Evidence Context:
             final_answer = english_answer
     else:
         final_answer = english_answer
+    print(f"[DEBUG] generate final_answer={final_answer[:120]!r}")
 
     return {
         **state,

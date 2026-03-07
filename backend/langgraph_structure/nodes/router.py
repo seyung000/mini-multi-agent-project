@@ -369,6 +369,12 @@ Return JSON only.
 
 def route_after_router(state: GraphState) -> str:
     action = state.get("action")
+    print(
+        f"[DEBUG] router action={action} "
+        f"table_group={state.get('table_group')} "
+        f"has_answer={bool(state.get('answer'))} "
+        f"query={state.get('question')!r}"
+    )
 
     if action == "greeting":
         return "generate"
