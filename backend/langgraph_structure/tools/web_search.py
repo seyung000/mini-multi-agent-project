@@ -1,7 +1,8 @@
-import os
+﻿import os
 
-from tavily import TavilyClient
 from dotenv import load_dotenv
+from tavily import TavilyClient
+
 load_dotenv(override=True)
 
 
@@ -9,6 +10,7 @@ def web_search_node(state: dict) -> dict:
     # 웹 검색 실행
     api_key = os.getenv("TAVILY_API_KEY", "").strip()
     if not api_key:
+        print("[DEBUG] web_search skipped: missing TAVILY_API_KEY")
         return {
             **state,
             "search_results": [],
@@ -16,21 +18,15 @@ def web_search_node(state: dict) -> dict:
 
     client = TavilyClient(api_key=api_key)
     query = state.get("query") or state.get("translated_query") or state.get("question") or ""
+    print(f"[DEBUG] web_search query={query!r}")
 
-    # 구글 도메인 우선 검색
     response = client.search(
         query=query,
         max_results=3,
     )
 
     results = response.get("results", []) if isinstance(response, dict) else []
-    # if not results:
-    #     # 결과 없을 때 도메인 제한 해제 재시도
-    #     response = client.search(
-    #         query=query,
-    #         max_results=3,
-    #     )
-    #     results = response.get("results", []) if isinstance(response, dict) else []
+    print(f"[DEBUG] web_search results={len(results)}")
 
     return {
         **state,

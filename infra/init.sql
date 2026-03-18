@@ -79,25 +79,3 @@ CREATE TABLE IF NOT EXISTS knowledge_chunks (
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_source
   ON knowledge_chunks (source_type, source_id);
-
--- Chatbot memory tables
-CREATE TABLE IF NOT EXISTS chatbot_chatsession (
-  id                 BIGSERIAL PRIMARY KEY,
-  session_id         VARCHAR(64) NOT NULL UNIQUE,
-  summary            TEXT NOT NULL DEFAULT '',
-  booking_state      JSONB NOT NULL DEFAULT '{}'::jsonb,
-  summary_updated_at TIMESTAMPTZ NULL,
-  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS chatbot_chatmessage (
-  id          BIGSERIAL PRIMARY KEY,
-  session_id  BIGINT NOT NULL REFERENCES chatbot_chatsession(id) ON DELETE CASCADE,
-  role        VARCHAR(16) NOT NULL CHECK (role IN ('user', 'assistant')),
-  content     TEXT NOT NULL,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE INDEX IF NOT EXISTS chatbot_chatmessage_session_id_idx
-  ON chatbot_chatmessage(session_id);
